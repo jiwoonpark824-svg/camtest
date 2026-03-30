@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>카메라 진단기</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;600;700&family=Orbitron:wght@700;900&display=swap');
+
+:root {
+–bg: #0a0a0f;
+–surface: #12121a;
+–panel: #1a1a26;
+–border: #2a2a3e;
+–accent: #00d4ff;
+–accent2: #7c3aed;
+–success: #00ff88;
+–warning: #ffb800;
+–danger: #ff3366;
+–text: #e8e8f0;
+–muted: #666680;
+}
+
+- { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+background: var(–bg);
+color: var(–text);
+font-family: ‘Noto Sans KR’, sans-serif;
+min-height: 100vh;
+overflow-x: hidden;
+}
+
+/* Scanline overlay */
+body::before {
+content: ‘’;
+position: fixed;
+top: 0; left: 0; right: 0; bottom: 0;
+background: repeating-linear-gradient(
+0deg,
+transparent,
+transparent 2px,
+rgba(0,212,255,0.015) 2px,
+rgba(0,212,255,0.015) 4px
+);
+pointer-events: none;
+z-index: 1000;
+}
+
+.app {
+max-width: 480px;
+margin: 0 auto;
+padding: 20px 16px 40px;
+}
+
+/* Header */
+.header {
+text-align: center;
+padding: 24px 0 20px;
+position: relative;
+}
+
+.header-badge {
+display: inline-block;
+font-family: ‘Orbitron’, monospace;
+font-size: 10px;
+letter-spacing: 4px;
+color: var(–accent);
+background: rgba(0,212,255,0.08);
+border: 1px solid rgba(0,212,255,0.2);
+padding: 4px 12px;
+border-radius: 2px;
+margin-bottom: 12px;
+text-transform: uppercase;
+}
+
+.header h1 {
+font-family: ‘Orbitron’, monospace;
+font-size: 22px;
+font-weight: 900;
+background: linear-gradient(135deg, #fff 0%, var(–accent) 60%, var(–accent2) 100%);
+-webkit-background-clip: text;
+-webkit-text-fill-color: transparent;
+background-clip: text;
+letter-spacing: 2px;
+margin-bottom: 6px;
+}
+
+.header p {
+color: var(–muted);
+font-size: 13px;
+font-weight: 300;
+}
+
+/* Overall score ring */
+.score-ring-wrap {
+display: flex;
+justify-content: center;
+margin: 24px 0 20px;
+}
+
+.score-ring {
+position: relative;
+width: 130px;
+height: 130px;
+}
+
+.score-ring svg {
+transform: rotate(-90deg);
+}
+
+.score-ring .ring-bg {
+fill: none;
+stroke: var(–border);
+stroke-width: 8;
+}
+
+.score-ring .ring-fill {
+fill: none;
+stroke: var(–accent);
+stroke-width: 8;
+stroke-linecap: round;
+stroke-dasharray: 339.29;
+stroke-dashoffset: 339.29;
+transition: stroke-dashoffset 1.2s cubic-bezier(.4,0,.2,1), stroke 0.5s;
+filter: drop-shadow(0 0 6px var(–accent));
+}
+
+.score-label {
+position: absolute;
+inset: 0;
+display: flex;
+flex-direction: column;
+align-items: center;
+justify-content: center;
+gap: 2px;
+}
+
+.score-num {
+font-family: ‘Orbitron’, monospace;
+font-size: 28px;
+font-weight: 900;
+color: var(–accent);
+line-height: 1;
+transition: color 0.5s;
+}
+
+.score-text {
+font-size: 11px;
+color: var(–muted);
+font-weight: 600;
+letter-spacing: 1px;
+}
+
+/* Test cards grid */
+.tests-grid {
+display: grid;
+grid-template-columns: 1fr 1fr;
+gap: 10px;
+margin-bottom: 16px;
+}
+
+.test-card {
+background: var(–panel);
+border: 1px solid var(–border);
+border-radius: 12px;
+padding: 14px 12px;
+cursor: pointer;
+transition: all 0.25s;
+position: relative;
+overflow: hidden;
+}
+
+.test-card::before {
+content: ‘’;
+position: absolute;
+top: 0; left: 0; right: 0;
+height: 2px;
+background: var(–border);
+transition: background 0.3s;
+}
+
+.test-card:hover {
+border-color: rgba(0,212,255,0.4);
+transform: translateY(-1px);
+}
+
+.test-card.running::before { background: var(–warning); animation: pulse-bar 1s infinite; }
+.test-card.pass::before { background: var(–success); }
+.test-card.fail::before { background: var(–danger); }
+.test-card.warn::before { background: var(–warning); }
+
+.test-card.running { border-color: rgba(255,184,0,0.3); }
+.test-card.pass { border-color: rgba(0,255,136,0.3); }
+.test-card.fail { border-color: rgba(255,51,102,0.3); }
+
+@keyframes pulse-bar {
+0%, 100% { opacity: 1; }
+50% { opacity: 0.4; }
+}
+
+.card-icon { font-size: 22px; margin-bottom: 8px; display: block; }
+
+.card-name {
+font-size: 12px;
+font-weight: 700;
+color: var(–text);
+margin-bottom: 4px;
+}
+
+.card-status {
+font-size: 11px;
+color: var(–muted);
+font-weight: 400;
+}
+
+.card-status.pass { color: var(–success); }
+.card-status.fail { color: var(–danger); }
+.card-status.warn { color: var(–warning); }
+.card-status.running { color: var(–warning); }
+
+.card-badge {
+position: absolute;
+top: 10px; right: 10px;
+width: 18px; height: 18px;
+border-radius: 50%;
+font-size: 10px;
+display: flex; align-items: center; justify-content: center;
+font-weight: 700;
+}
+.card-badge.pass { background: rgba(0,255,136,0.15); color: var(–success); }
+.card-badge.fail { background: rgba(255,51,102,0.15); color: var(–danger); }
+.card-badge.warn { background: rgba(255,184,0,0.15); color: var(–warning); }
+
+/* Camera preview panel */
+.preview-panel {
+background: var(–panel);
+border: 1px solid var(–border);
+border-radius: 14px;
+overflow: hidden;
+margin-bottom: 16px;
+position: relative;
+}
+
+.preview-header {
+padding: 12px 16px;
+border-bottom: 1px solid var(–border);
+display: flex;
+align-items: center;
+justify-content: space-between;
+}
+
+.preview-title {
+font-size: 12px;
+font-weight: 700;
+letter-spacing: 1px;
+color: var(–accent);
+text-transform: uppercase;
+}
+
+.preview-controls {
+display: flex;
+gap: 8px;
+}
+
+.preview-btn {
+background: rgba(0,212,255,0.1);
+border: 1px solid rgba(0,212,255,0.2);
+color: var(–accent);
+font-size: 11px;
+font-weight: 600;
+padding: 4px 10px;
+border-radius: 6px;
+cursor: pointer;
+transition: all 0.2s;
+font-family: ‘Noto Sans KR’, sans-serif;
+}
+
+.preview-btn:hover { background: rgba(0,212,255,0.2); }
+.preview-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.preview-btn.danger {
+background: rgba(255,51,102,0.1);
+border-color: rgba(255,51,102,0.2);
+color: var(–danger);
+}
+
+.camera-container {
+position: relative;
+background: #050508;
+aspect-ratio: 4/3;
+display: flex;
+align-items: center;
+justify-content: center;
+}
+
+#videoEl {
+width: 100%;
+height: 100%;
+object-fit: cover;
+display: none;
+}
+
+.camera-placeholder {
+display: flex;
+flex-direction: column;
+align-items: center;
+gap: 10px;
+color: var(–muted);
+}
+
+.camera-placeholder .cam-icon { font-size: 40px; opacity: 0.4; }
+.camera-placeholder p { font-size: 13px; }
+
+/* Corner brackets */
+.corner-tl, .corner-tr, .corner-bl, .corner-br {
+position: absolute;
+width: 20px; height: 20px;
+border-color: var(–accent);
+border-style: solid;
+opacity: 0.5;
+}
+.corner-tl { top: 10px; left: 10px; border-width: 2px 0 0 2px; }
+.corner-tr { top: 10px; right: 10px; border-width: 2px 2px 0 0; }
+.corner-bl { bottom: 10px; left: 10px; border-width: 0 0 2px 2px; }
+.corner-br { bottom: 10px; right: 10px; border-width: 0 2px 2px 0; }
+
+/* Scan line */
+.scan-line {
+position: absolute;
+left: 0; right: 0;
+height: 2px;
+background: linear-gradient(90deg, transparent, var(–accent), transparent);
+opacity: 0;
+top: 0;
+}
+
+.scan-line.active {
+opacity: 0.6;
+animation: scan-move 2s linear infinite;
+}
+
+@keyframes scan-move {
+0% { top: 0%; }
+100% { top: 100%; }
+}
+
+/* Metrics row */
+.metrics-row {
+display: grid;
+grid-template-columns: repeat(3, 1fr);
+gap: 8px;
+padding: 12px;
+border-top: 1px solid var(–border);
+}
+
+.metric {
+text-align: center;
+}
+
+.metric-val {
+font-family: ‘Orbitron’, monospace;
+font-size: 14px;
+font-weight: 700;
+color: var(–accent);
+}
+
+.metric-label {
+font-size: 10px;
+color: var(–muted);
+margin-top: 2px;
+letter-spacing: 0.5px;
+}
+
+/* Action buttons */
+.action-row {
+display: grid;
+grid-template-columns: 1fr 1fr;
+gap: 10px;
+margin-bottom: 16px;
+}
+
+.btn {
+padding: 14px;
+border-radius: 12px;
+font-size: 14px;
+font-weight: 700;
+cursor: pointer;
+border: none;
+transition: all 0.2s;
+font-family: ‘Noto Sans KR’, sans-serif;
+display: flex;
+align-items: center;
+justify-content: center;
+gap: 8px;
+}
+
+.btn-primary {
+background: linear-gradient(135deg, var(–accent2), #5b21b6);
+color: #fff;
+box-shadow: 0 4px 20px rgba(124,58,237,0.4);
+}
+.btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 24px rgba(124,58,237,0.5); }
+.btn-primary:active { transform: translateY(0); }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+.btn-secondary {
+background: var(–panel);
+color: var(–text);
+border: 1px solid var(–border);
+}
+.btn-secondary:hover { border-color: var(–accent); color: var(–accent); }
+
+/* Log panel */
+.log-panel {
+background: var(–surface);
+border: 1px solid var(–border);
+border-radius: 12px;
+overflow: hidden;
+margin-bottom: 16px;
+}
+
+.log-header {
+padding: 10px 14px;
+border-bottom: 1px solid var(–border);
+font-size: 11px;
+font-weight: 700;
+letter-spacing: 2px;
+color: var(–muted);
+text-transform: uppercase;
+display: flex;
+align-items: center;
+gap: 8px;
+}
+
+.log-dot {
+width: 6px; height: 6px;
+border-radius: 50%;
+background: var(–accent);
+animation: blink 1.4s infinite;
+}
+
+@keyframes blink {
+0%, 100% { opacity: 1; }
+50% { opacity: 0.2; }
+}
+
+.log-body {
+padding: 10px 14px;
+max-height: 150px;
+overflow-y: auto;
+font-family: ‘Orbitron’, monospace;
+font-size: 10px;
+line-height: 1.8;
+}
+
+.log-body::-webkit-scrollbar { width: 4px; }
+.log-body::-webkit-scrollbar-track { background: transparent; }
+.log-body::-webkit-scrollbar-thumb { background: var(–border); border-radius: 2px; }
+
+.log-line { color: var(–muted); }
+.log-line.ok { color: var(–success); }
+.log-line.err { color: var(–danger); }
+.log-line.warn { color: var(–warning); }
+.log-line.info { color: var(–accent); }
+
+/* Result banner */
+.result-banner {
+border-radius: 12px;
+padding: 16px;
+margin-bottom: 16px;
+display: none;
+border: 1px solid;
+}
+
+.result-banner.show { display: flex; align-items: flex-start; gap: 12px; }
+
+.result-banner.good {
+background: rgba(0,255,136,0.06);
+border-color: rgba(0,255,136,0.25);
+}
+.result-banner.bad {
+background: rgba(255,51,102,0.06);
+border-color: rgba(255,51,102,0.25);
+}
+.result-banner.ok {
+background: rgba(255,184,0,0.06);
+border-color: rgba(255,184,0,0.25);
+}
+
+.banner-icon { font-size: 26px; flex-shrink: 0; }
+
+.banner-title {
+font-size: 14px;
+font-weight: 700;
+margin-bottom: 4px;
+}
+
+.result-banner.good .banner-title { color: var(–success); }
+.result-banner.bad .banner-title { color: var(–danger); }
+.result-banner.ok .banner-title { color: var(–warning); }
+
+.banner-desc { font-size: 12px; color: var(–muted); line-height: 1.6; }
+
+/* Photo test panel */
+.photo-panel {
+background: var(–panel);
+border: 1px solid var(–border);
+border-radius: 14px;
+overflow: hidden;
+margin-bottom: 16px;
+display: none;
+}
+
+.photo-panel.show { display: block; }
+
+.photo-panel .panel-header {
+padding: 12px 16px;
+border-bottom: 1px solid var(–border);
+font-size: 12px;
+font-weight: 700;
+color: var(–accent);
+letter-spacing: 1px;
+text-transform: uppercase;
+}
+
+.photos-grid {
+display: grid;
+grid-template-columns: repeat(3, 1fr);
+gap: 6px;
+padding: 10px;
+}
+
+.photo-thumb {
+aspect-ratio: 1;
+border-radius: 8px;
+object-fit: cover;
+background: var(–surface);
+border: 1px solid var(–border);
+}
+
+canvas { display: none; }
+</style>
+
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+
+  <div class="header">
+    <div class="header-badge">DIAGNOSTIC v2.0</div>
+    <h1>CAMCHECK</h1>
+    <p>휴대폰 카메라 자가진단 시스템</p>
+  </div>
+
+  <!-- Score Ring -->
+
+  <div class="score-ring-wrap">
+    <div class="score-ring">
+      <svg width="130" height="130" viewBox="0 0 130 130">
+        <circle class="ring-bg" cx="65" cy="65" r="54"/>
+        <circle class="ring-fill" id="ringFill" cx="65" cy="65" r="54"/>
+      </svg>
+      <div class="score-label">
+        <div class="score-num" id="scoreNum">--</div>
+        <div class="score-text">SCORE</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Test Cards -->
+
+  <div class="tests-grid">
+    <div class="test-card" id="card-access">
+      <span class="card-icon">📷</span>
+      <div class="card-name">카메라 접근</div>
+      <div class="card-status" id="status-access">대기 중</div>
+    </div>
+    <div class="test-card" id="card-stream">
+      <span class="card-icon">🎥</span>
+      <div class="card-name">영상 스트림</div>
+      <div class="card-status" id="status-stream">대기 중</div>
+    </div>
+    <div class="test-card" id="card-resolution">
+      <span class="card-icon">🔍</span>
+      <div class="card-name">해상도</div>
+      <div class="card-status" id="status-resolution">대기 중</div>
+    </div>
+    <div class="test-card" id="card-fps">
+      <span class="card-icon">⚡</span>
+      <div class="card-name">프레임율</div>
+      <div class="card-status" id="status-fps">대기 중</div>
+    </div>
+    <div class="test-card" id="card-photo">
+      <span class="card-icon">📸</span>
+      <div class="card-name">사진 촬영</div>
+      <div class="card-status" id="status-photo">대기 중</div>
+    </div>
+    <div class="test-card" id="card-brightness">
+      <span class="card-icon">☀️</span>
+      <div class="card-name">밝기 감지</div>
+      <div class="card-status" id="status-brightness">대기 중</div>
+    </div>
+    <div class="test-card" id="card-focus">
+      <span class="card-icon">🎯</span>
+      <div class="card-name">화질 분석</div>
+      <div class="card-status" id="status-focus">대기 중</div>
+    </div>
+    <div class="test-card" id="card-switch">
+      <span class="card-icon">🔄</span>
+      <div class="card-name">카메라 전환</div>
+      <div class="card-status" id="status-switch">대기 중</div>
+    </div>
+  </div>
+
+  <!-- Camera Preview -->
+
+  <div class="preview-panel">
+    <div class="preview-header">
+      <div class="preview-title">라이브 프리뷰</div>
+      <div class="preview-controls">
+        <button class="preview-btn" id="btnFlip" onclick="flipCamera()" disabled>전환</button>
+        <button class="preview-btn danger" id="btnStop" onclick="stopCamera()" disabled>중단</button>
+      </div>
+    </div>
+    <div class="camera-container">
+      <video id="videoEl" autoplay playsinline muted></video>
+      <div class="camera-placeholder" id="camPlaceholder">
+        <div class="cam-icon">📷</div>
+        <p>카메라 진단 시작 버튼을 누르세요</p>
+      </div>
+      <div class="corner-tl"></div>
+      <div class="corner-tr"></div>
+      <div class="corner-bl"></div>
+      <div class="corner-br"></div>
+      <div class="scan-line" id="scanLine"></div>
+    </div>
+    <div class="metrics-row">
+      <div class="metric">
+        <div class="metric-val" id="metricRes">--</div>
+        <div class="metric-label">해상도</div>
+      </div>
+      <div class="metric">
+        <div class="metric-val" id="metricFps">--</div>
+        <div class="metric-label">FPS</div>
+      </div>
+      <div class="metric">
+        <div class="metric-val" id="metricBright">--</div>
+        <div class="metric-label">밝기</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Buttons -->
+
+  <div class="action-row">
+    <button class="btn btn-primary" id="btnStart" onclick="startDiagnostic()">
+      <span>🔬</span> 진단 시작
+    </button>
+    <button class="btn btn-secondary" onclick="resetAll()">
+      <span>↺</span> 초기화
+    </button>
+  </div>
+
+  <!-- Result Banner -->
+
+  <div class="result-banner" id="resultBanner">
+    <div class="banner-icon" id="bannerIcon">✅</div>
+    <div>
+      <div class="banner-title" id="bannerTitle">진단 완료</div>
+      <div class="banner-desc" id="bannerDesc">모든 항목이 정상입니다.</div>
+    </div>
+  </div>
+
+  <!-- Photo Panel -->
+
+  <div class="photo-panel" id="photoPanel">
+    <div class="panel-header">📸 촬영된 테스트 사진</div>
+    <div class="photos-grid" id="photosGrid"></div>
+  </div>
+
+  <!-- Log -->
+
+  <div class="log-panel">
+    <div class="log-header">
+      <div class="log-dot"></div>
+      진단 로그
+    </div>
+    <div class="log-body" id="logBody">
+      <div class="log-line info">> CAMCHECK 시스템 준비 완료</div>
+      <div class="log-line">> 진단 시작 버튼을 눌러주세요</div>
+    </div>
+  </div>
+
+</div>
+
+<canvas id="snapCanvas"></canvas>
+
+<script>
+let stream = null;
+let currentFacing = 'environment';
+let fpsInterval, brightnessInterval;
+let frameCount = 0, lastFpsTime = Date.now();
+let testResults = {};
+let photoCount = 0;
+const video = document.getElementById('videoEl');
+const canvas = document.getElementById('snapCanvas');
+const ctx = canvas.getContext('2d');
+
+function log(msg, type = '') {
+  const lb = document.getElementById('logBody');
+  const d = document.createElement('div');
+  d.className = 'log-line ' + type;
+  d.textContent = '> ' + msg;
+  lb.appendChild(d);
+  lb.scrollTop = lb.scrollHeight;
+}
+
+function setCard(id, state, statusText) {
+  const card = document.getElementById('card-' + id);
+  const status = document.getElementById('status-' + id);
+  card.className = 'test-card ' + state;
+  status.className = 'card-status ' + state;
+  status.textContent = statusText;
+
+  // Badge
+  const existing = card.querySelector('.card-badge');
+  if (existing) existing.remove();
+  if (state === 'pass' || state === 'fail' || state === 'warn') {
+    const badge = document.createElement('div');
+    badge.className = 'card-badge ' + state;
+    badge.textContent = state === 'pass' ? '✓' : state === 'warn' ? '!' : '✗';
+    card.appendChild(badge);
+  }
+}
+
+function updateScore() {
+  const keys = Object.keys(testResults);
+  if (keys.length === 0) return;
+  let score = 0;
+  keys.forEach(k => {
+    if (testResults[k] === 'pass') score += 100 / 8;
+    else if (testResults[k] === 'warn') score += 50 / 8;
+  });
+  score = Math.round(score);
+
+  const circumference = 339.29;
+  const offset = circumference - (score / 100) * circumference;
+  const ring = document.getElementById('ringFill');
+  ring.style.strokeDashoffset = offset;
+
+  if (score >= 80) ring.style.stroke = '#00ff88';
+  else if (score >= 50) ring.style.stroke = '#ffb800';
+  else ring.style.stroke = '#ff3366';
+
+  document.getElementById('scoreNum').textContent = score;
+  document.getElementById('scoreNum').style.color = score >= 80 ? 'var(--success)' : score >= 50 ? 'var(--warning)' : 'var(--danger)';
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function startDiagnostic() {
+  document.getElementById('btnStart').disabled = true;
+  document.getElementById('resultBanner').className = 'result-banner';
+  testResults = {};
+  resetCards();
+
+  log('진단 시작...', 'info');
+  document.getElementById('scanLine').classList.add('active');
+
+  // 1. Camera access
+  await sleep(400);
+  setCard('access', 'running', '접근 중...');
+  log('카메라 권한 요청 중...', 'warn');
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: currentFacing, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false
+    });
+    testResults['access'] = 'pass';
+    setCard('access', 'pass', '접근 허용됨');
+    log('카메라 접근 허용됨', 'ok');
+  } catch (e) {
+    testResults['access'] = 'fail';
+    setCard('access', 'fail', '접근 거부됨');
+    log('카메라 접근 실패: ' + e.message, 'err');
+    showResult();
+    document.getElementById('btnStart').disabled = false;
+    return;
+  }
+
+  // Show video
+  video.srcObject = stream;
+  video.style.display = 'block';
+  document.getElementById('camPlaceholder').style.display = 'none';
+  document.getElementById('btnFlip').disabled = false;
+  document.getElementById('btnStop').disabled = false;
+
+  await new Promise(r => { video.onloadedmetadata = r; });
+  await sleep(800);
+
+  // 2. Stream test
+  setCard('stream', 'running', '확인 중...');
+  log('영상 스트림 상태 확인...', 'warn');
+  await sleep(600);
+
+  if (video.readyState >= 2 && video.videoWidth > 0) {
+    testResults['stream'] = 'pass';
+    setCard('stream', 'pass', '스트림 정상');
+    log('영상 스트림 정상 동작', 'ok');
+  } else {
+    testResults['stream'] = 'fail';
+    setCard('stream', 'fail', '스트림 오류');
+    log('영상 스트림 오류 감지', 'err');
+  }
+
+  // 3. Resolution
+  setCard('resolution', 'running', '측정 중...');
+  await sleep(500);
+  const w = video.videoWidth, h = video.videoHeight;
+  document.getElementById('metricRes').textContent = w + 'x' + h;
+  log('해상도: ' + w + 'x' + h, 'info');
+
+  if (w >= 1280 && h >= 720) {
+    testResults['resolution'] = 'pass';
+    setCard('resolution', 'pass', w + '×' + h + ' HD+');
+    log('해상도 기준 통과 (HD급 이상)', 'ok');
+  } else if (w >= 640) {
+    testResults['resolution'] = 'warn';
+    setCard('resolution', 'warn', w + '×' + h + ' SD');
+    log('해상도 낮음 (SD급)', 'warn');
+  } else {
+    testResults['resolution'] = 'fail';
+    setCard('resolution', 'fail', '저해상도');
+    log('해상도 기준 미달', 'err');
+  }
+  updateScore();
+
+  // 4. FPS test
+  setCard('fps', 'running', '측정 중...');
+  log('프레임율 측정 시작 (2초)...', 'warn');
+  await sleep(300);
+
+  const fps = await measureFPS();
+  document.getElementById('metricFps').textContent = fps;
+  log('측정 FPS: ' + fps, 'info');
+
+  if (fps >= 25) {
+    testResults['fps'] = 'pass';
+    setCard('fps', 'pass', fps + ' FPS 정상');
+    log('프레임율 정상', 'ok');
+  } else if (fps >= 15) {
+    testResults['fps'] = 'warn';
+    setCard('fps', 'warn', fps + ' FPS 낮음');
+    log('프레임율 낮음', 'warn');
+  } else {
+    testResults['fps'] = 'fail';
+    setCard('fps', 'fail', fps + ' FPS 불량');
+    log('프레임율 심각하게 낮음', 'err');
+  }
+  updateScore();
+
+  // 5. Photo capture
+  setCard('photo', 'running', '촬영 중...');
+  log('테스트 사진 촬영...', 'warn');
+  await sleep(500);
+
+  try {
+    for (let i = 0; i < 3; i++) {
+      capturePhoto();
+      await sleep(300);
+    }
+    testResults['photo'] = 'pass';
+    setCard('photo', 'pass', '촬영 성공');
+    log('테스트 사진 3장 촬영 완료', 'ok');
+    document.getElementById('photoPanel').classList.add('show');
+  } catch (e) {
+    testResults['photo'] = 'fail';
+    setCard('photo', 'fail', '촬영 실패');
+    log('사진 촬영 실패: ' + e.message, 'err');
+  }
+  updateScore();
+
+  // 6. Brightness analysis
+  setCard('brightness', 'running', '분석 중...');
+  log('밝기 분석 중...', 'warn');
+  await sleep(600);
+
+  const brightness = analyzeBrightness();
+  document.getElementById('metricBright').textContent = brightness + '%';
+  log('평균 밝기: ' + brightness + '%', 'info');
+
+  if (brightness > 5 && brightness < 97) {
+    testResults['brightness'] = 'pass';
+    setCard('brightness', 'pass', '밝기 ' + brightness + '%');
+    log('밝기 정상 범위', 'ok');
+  } else if (brightness <= 5) {
+    testResults['brightness'] = 'fail';
+    setCard('brightness', 'fail', '화면이 너무 어두움');
+    log('화면 너무 어두움 (렌즈 막힘 가능성)', 'err');
+  } else {
+    testResults['brightness'] = 'warn';
+    setCard('brightness', 'warn', '과노출');
+    log('화면 과노출', 'warn');
+  }
+  updateScore();
+
+  // 7. Focus/quality
+  setCard('focus', 'running', '분석 중...');
+  log('화질 선명도 분석 중...', 'warn');
+  await sleep(700);
+
+  const sharpness = analyzeSharpness();
+  log('선명도 지수: ' + sharpness, 'info');
+
+  if (sharpness > 15) {
+    testResults['focus'] = 'pass';
+    setCard('focus', 'pass', '화질 선명');
+    log('화질 분석 정상', 'ok');
+  } else if (sharpness > 5) {
+    testResults['focus'] = 'warn';
+    setCard('focus', 'warn', '약간 흐림');
+    log('화질 약간 흐림 (초점 문제 가능성)', 'warn');
+  } else {
+    testResults['focus'] = 'fail';
+    setCard('focus', 'fail', '심각한 흐림');
+    log('심각한 화질 저하 감지', 'err');
+  }
+  updateScore();
+
+  // 8. Camera switch
+  setCard('switch', 'running', '전환 테스트...');
+  log('전면/후면 카메라 전환 테스트...', 'warn');
+  await sleep(400);
+
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cams = devices.filter(d => d.kind === 'videoinput');
+    log('감지된 카메라: ' + cams.length + '개', 'info');
+    if (cams.length >= 2) {
+      testResults['switch'] = 'pass';
+      setCard('switch', 'pass', cams.length + '개 카메라 감지');
+      log('멀티 카메라 정상', 'ok');
+    } else {
+      testResults['switch'] = 'warn';
+      setCard('switch', 'warn', '카메라 1개만 감지');
+      log('카메라 1개만 감지됨', 'warn');
+    }
+  } catch (e) {
+    testResults['switch'] = 'warn';
+    setCard('switch', 'warn', '확인 불가');
+    log('카메라 목록 조회 실패', 'warn');
+  }
+  updateScore();
+
+  document.getElementById('scanLine').classList.remove('active');
+  document.getElementById('btnStart').disabled = false;
+  showResult();
+  log('--- 진단 완료 ---', 'info');
+}
+
+function measureFPS() {
+  return new Promise(resolve => {
+    let count = 0;
+    const start = performance.now();
+    function frame() {
+      count++;
+      if (performance.now() - start < 2000) {
+        requestAnimationFrame(frame);
+      } else {
+        resolve(Math.round(count / 2));
+      }
+    }
+    requestAnimationFrame(frame);
+  });
+}
+
+function capturePhoto() {
+  canvas.width = video.videoWidth || 320;
+  canvas.height = video.videoHeight || 240;
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+  const img = document.createElement('img');
+  img.className = 'photo-thumb';
+  img.src = dataUrl;
+  document.getElementById('photosGrid').appendChild(img);
+}
+
+function analyzeBrightness() {
+  canvas.width = 80; canvas.height = 60;
+  ctx.drawImage(video, 0, 0, 80, 60);
+  const data = ctx.getImageData(0, 0, 80, 60).data;
+  let total = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    total += (data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114);
+  }
+  return Math.round((total / (data.length / 4)) / 255 * 100);
+}
+
+function analyzeSharpness() {
+  canvas.width = 160; canvas.height = 120;
+  ctx.drawImage(video, 0, 0, 160, 120);
+  const data = ctx.getImageData(0, 0, 160, 120).data;
+  let laplacian = 0;
+  const W = 160;
+  for (let y = 1; y < 119; y++) {
+    for (let x = 1; x < 159; x++) {
+      const i = (y * W + x) * 4;
+      const gray = data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114;
+      const up   = (data[((y-1)*W+x)*4]*0.299 + data[((y-1)*W+x)*4+1]*0.587 + data[((y-1)*W+x)*4+2]*0.114);
+      const down = (data[((y+1)*W+x)*4]*0.299 + data[((y+1)*W+x)*4+1]*0.587 + data[((y+1)*W+x)*4+2]*0.114);
+      const left = (data[(y*W+x-1)*4]*0.299   + data[(y*W+x-1)*4+1]*0.587 + data[(y*W+x-1)*4+2]*0.114);
+      const right= (data[(y*W+x+1)*4]*0.299   + data[(y*W+x+1)*4+1]*0.587 + data[(y*W+x+1)*4+2]*0.114);
+      laplacian += Math.abs(4*gray - up - down - left - right);
+    }
+  }
+  return Math.round(laplacian / (158 * 118));
+}
+
+function showResult() {
+  const passes = Object.values(testResults).filter(v => v === 'pass').length;
+  const fails = Object.values(testResults).filter(v => v === 'fail').length;
+  const banner = document.getElementById('resultBanner');
+
+  banner.classList.add('show');
+  if (fails === 0 && passes >= 6) {
+    banner.className = 'result-banner show good';
+    document.getElementById('bannerIcon').textContent = '✅';
+    document.getElementById('bannerTitle').textContent = '카메라 정상';
+    document.getElementById('bannerDesc').textContent = '모든 진단 항목이 정상 범위입니다. 카메라가 올바르게 작동하고 있습니다.';
+  } else if (fails >= 3 || (fails >= 1 && !testResults['stream'])) {
+    banner.className = 'result-banner show bad';
+    document.getElementById('bannerIcon').textContent = '🚨';
+    document.getElementById('bannerTitle').textContent = '카메라 이상 감지';
+    document.getElementById('bannerDesc').textContent = `${fails}개 항목 이상 감지. 카메라 렌즈 오염·파손 여부를 확인하거나 A/S센터 방문을 권장합니다.`;
+  } else {
+    banner.className = 'result-banner show ok';
+    document.getElementById('bannerIcon').textContent = '⚠️';
+    document.getElementById('bannerTitle').textContent = '일부 항목 주의';
+    document.getElementById('bannerDesc').textContent = `${fails}개 불량, ${Object.values(testResults).filter(v=>v==='warn').length}개 주의 항목이 있습니다. 카메라 렌즈 청소 후 재진단을 권장합니다.`;
+  }
+}
+
+async function flipCamera() {
+  currentFacing = currentFacing === 'environment' ? 'user' : 'environment';
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: currentFacing }, audio: false
+    });
+    video.srcObject = stream;
+    log('카메라 전환: ' + (currentFacing === 'user' ? '전면' : '후면'), 'info');
+  } catch (e) {
+    log('카메라 전환 실패', 'err');
+  }
+}
+
+function stopCamera() {
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+  video.style.display = 'none';
+  document.getElementById('camPlaceholder').style.display = 'flex';
+  document.getElementById('btnFlip').disabled = true;
+  document.getElementById('btnStop').disabled = true;
+  document.getElementById('scanLine').classList.remove('active');
+  log('카메라 중단됨', 'warn');
+}
+
+function resetCards() {
+  ['access','stream','resolution','fps','photo','brightness','focus','switch'].forEach(id => {
+    setCard(id, '', '대기 중');
+    const card = document.getElementById('card-' + id);
+    const badge = card.querySelector('.card-badge');
+    if (badge) badge.remove();
+  });
+  document.getElementById('metricRes').textContent = '--';
+  document.getElementById('metricFps').textContent = '--';
+  document.getElementById('metricBright').textContent = '--';
+  document.getElementById('photosGrid').innerHTML = '';
+  document.getElementById('photoPanel').classList.remove('show');
+  document.getElementById('ringFill').style.strokeDashoffset = '339.29';
+  document.getElementById('ringFill').style.stroke = 'var(--accent)';
+  document.getElementById('scoreNum').textContent = '--';
+  document.getElementById('scoreNum').style.color = 'var(--accent)';
+}
+
+function resetAll() {
+  stopCamera();
+  resetCards();
+  testResults = {};
+  document.getElementById('resultBanner').className = 'result-banner';
+  document.getElementById('logBody').innerHTML = '<div class="log-line info">> CAMCHECK 시스템 준비 완료</div><div class="log-line">> 진단 시작 버튼을 눌러주세요</div>';
+  document.getElementById('btnStart').disabled = false;
+}
+</script>
+
+</body>
+</html>
